@@ -76,10 +76,32 @@ def get_last_upscale_device() -> str:
     return _LAST_UPSCALE_DEVICE
 
 
-def upscale_realesrgan_x4(image_rgb_uint8: np.ndarray) -> np.ndarray:
+def upscale_realesrgan(
+    image_rgb_uint8: np.ndarray,
+    outscale: float = 4.0,
+    max_input_side: int = 0,
+) -> np.ndarray:
+    image_rgb_uint8 = np.asarray(image_rgb_uint8)
+    if max_input_side > 0:
+        height, width = image_rgb_uint8.shape[:2]
+        longest_side = max(height, width)
+        if longest_side > max_input_side:
+            scale = max_input_side / float(longest_side)
+            target_width = max(1, int(round(width * scale)))
+            target_height = max(1, int(round(height * scale)))
+            image_rgb_uint8 = cv2.resize(
+                image_rgb_uint8,
+                (target_width, target_height),
+                interpolation=cv2.INTER_AREA,
+            )
+
     image_bgr = cv2.cvtColor(image_rgb_uint8, cv2.COLOR_RGB2BGR)
     global _LAST_UPSCALE_DEVICE
     upsampler = get_realesrgan_upsampler()
     _LAST_UPSCALE_DEVICE = "cuda" if upsampler.device.type == "cuda" else "cpu"
-    output_bgr, _ = upsampler.enhance(image_bgr, outscale=4)
+    output_bgr, _ = upsampler.enhance(image_bgr, outscale=outscale)
     return cv2.cvtColor(output_bgr, cv2.COLOR_BGR2RGB)
+
+
+def upscale_realesrgan_x4(image_rgb_uint8: np.ndarray) -> np.ndarray:
+    return upscale_realesrgan(image_rgb_uint8, outscale=4.0, max_input_side=0)

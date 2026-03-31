@@ -15,16 +15,22 @@ def generate_noisy_image(source_image, selected_noises):
     return noisy, noisy, "Noise generated. Pipeline input updated."
 
 
-def process_pipeline(source_image, pipeline_input_image):
+def process_pipeline(source_image, pipeline_input_image, upscale_factor, max_input_side):
     image_for_pipeline = pipeline_input_image or source_image
     if image_for_pipeline is None:
         raise gr.Error("Please upload an input image first.")
 
     start = time.perf_counter()
-    denoised, upscaled = run_pipeline(image_for_pipeline)
+    denoised, upscaled = run_pipeline(
+        image_for_pipeline,
+        outscale=float(upscale_factor),
+        max_input_side=int(max_input_side),
+    )
     elapsed = time.perf_counter() - start
     device = get_last_upscale_device()
-    return denoised, upscaled, f"Done in {elapsed:.1f}s (ESRGAN device: {device})"
+    return denoised, upscaled, (
+        f"Done in {elapsed:.1f}s (ESRGAN device: {device}, x{upscale_factor}, max-side {int(max_input_side)}px)"
+    )
 
 
 def process_denoise(source_image, pipeline_input_image):
@@ -38,14 +44,18 @@ def process_denoise(source_image, pipeline_input_image):
     return denoised, denoised, f"Denoise done in {elapsed:.1f}s"
 
 
-def process_upscale(source_image, pipeline_input_image, denoised_output):
+def process_upscale(source_image, pipeline_input_image, denoised_output, upscale_factor, max_input_side):
     image_for_upscale = denoised_output or pipeline_input_image or source_image
     if image_for_upscale is None:
         raise gr.Error("Please provide an image to upscale.")
 
     start = time.perf_counter()
     try:
-        upscaled = run_upscale(image_for_upscale)
+        upscaled = run_upscale(
+            image_for_upscale,
+            outscale=float(upscale_factor),
+            max_input_side=int(max_input_side),
+        )
     except Exception as exc:
         raise gr.Error(
             "Upscale failed. If your driver is unstable, run default CPU mode. "
@@ -54,7 +64,9 @@ def process_upscale(source_image, pipeline_input_image, denoised_output):
         ) from exc
     elapsed = time.perf_counter() - start
     device = get_last_upscale_device()
-    return upscaled, f"Upscale done in {elapsed:.1f}s (ESRGAN device: {device})"
+    return upscaled, (
+        f"Upscale done in {elapsed:.1f}s (ESRGAN device: {device}, x{upscale_factor}, max-side {int(max_input_side)}px)"
+    )
 
 
 with gr.Blocks(title="Denoise + RealESRGAN x4") as demo:
@@ -86,6 +98,20 @@ with gr.Blocks(title="Denoise + RealESRGAN x4") as demo:
         upscale_button = gr.Button("Run Upscale")
         run_button = gr.Button("Run Denoise + Upscale")
 
+    with gr.Row():
+        upscale_factor = gr.Dropdown(
+            choices=[2, 3, 4],
+            value=2,
+            label="Upscale Factor (lower = faster)",
+        )
+        max_input_side = gr.Slider(
+            minimum=256,
+            maximum=2048,
+            step=64,
+            value=640,
+            label="Max Input Side Before ESRGAN (lower = faster)",
+        )
+
     status_text = gr.Textbox(label="Status", interactive=False)
 
     generate_noise_button.click(
@@ -108,13 +134,13 @@ with gr.Blocks(title="Denoise + RealESRGAN x4") as demo:
 
     upscale_button.click(
         fn=process_upscale,
-        inputs=[source_image, pipeline_input_image, denoised_output],
+        inputs=[source_image, pipeline_input_image, denoised_output, upscale_factor, max_input_side],
         outputs=[final_output, status_text],
     )
 
     run_button.click(
         fn=process_pipeline,
-        inputs=[source_image, pipeline_input_image],
+        inputs=[source_image, pipeline_input_image, upscale_factor, max_input_side],
         outputs=[denoised_output, final_output, status_text],
     )
 

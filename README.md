@@ -43,6 +43,13 @@ python app.py
 - `Denoised + x4 Upscaled Output`: denoised result passed through RealESRGAN_x4plus.
 - `Status`: shows per-stage runtime in seconds.
 
+## Speed Tips
+
+- For faster results, use these UI settings:
+	- `Upscale Factor`: `2`
+	- `Max Input Side Before ESRGAN`: `640` (or lower)
+- Larger images and `x4` upscale take much longer.
+
 ## GPU / CUDA Notes
 
 - RealESRGAN runs in stable CPU mode by default.
