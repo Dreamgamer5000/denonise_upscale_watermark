@@ -1,0 +1,11 @@
+gradio
+keras
+tensorflow
+torch
+torchvision
+Pillow
+numpy
+opencv-python
+tqdm
+realesrgan
+basicsr
