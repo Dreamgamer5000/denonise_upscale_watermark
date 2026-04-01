@@ -88,13 +88,6 @@ def attack_resize(img: Image.Image, scale: float) -> Image.Image:
     return up
 
 
-def attack_rotation(img: Image.Image, degrees: float) -> Image.Image:
-    rgb = img.convert("RGB")
-    w, h = rgb.size
-    rot = rgb.rotate(float(degrees), resample=Image.Resampling.BICUBIC, expand=False, fillcolor=(0, 0, 0))
-    return rot.resize((w, h), Image.Resampling.LANCZOS)
-
-
 def attack_salt_pepper(img: Image.Image, density: float) -> Image.Image:
     arr = _pil_to_rgb_array(img).copy()
     h, w, _ = arr.shape

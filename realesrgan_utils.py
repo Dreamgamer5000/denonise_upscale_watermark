@@ -101,7 +101,3 @@ def upscale_realesrgan(
     _LAST_UPSCALE_DEVICE = "cuda" if upsampler.device.type == "cuda" else "cpu"
     output_bgr, _ = upsampler.enhance(image_bgr, outscale=outscale)
     return cv2.cvtColor(output_bgr, cv2.COLOR_BGR2RGB)
-
-
-def upscale_realesrgan_x4(image_rgb_uint8: np.ndarray) -> np.ndarray:
-    return upscale_realesrgan(image_rgb_uint8, outscale=4.0, max_input_side=0)

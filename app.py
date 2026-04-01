@@ -5,13 +5,12 @@ import time
 from pathlib import Path
 
 import gradio as gr
+import numpy as np
+from PIL import Image
 
-from invisimark.pipeline_bridge import (
-    detect_watermark_on_image,
-    embed_watermark_on_image,
-)
-from pipeline import run_pipeline
+from invisimark import watermark
 from realesrgan_utils import get_last_upscale_device
+from realesrgan_utils import upscale_realesrgan
 
 
 def _save_temp_png(image) -> str:
@@ -26,12 +25,25 @@ def restore_handler(source_image, upscale_factor, max_input_side):
         raise gr.Error("Please upload an image first.")
 
     start = time.perf_counter()
-    upscaled = run_pipeline(
-        source_image,
+    rgb_input = source_image.convert("RGB")
+    upscaled_array = upscale_realesrgan(
+        np.array(rgb_input),
         outscale=float(upscale_factor),
         max_input_side=int(max_input_side),
     )
-    watermarked, embed_metrics = embed_watermark_on_image(upscaled)
+    upscaled = Image.fromarray(upscaled_array)
+
+    temp_dir = Path(tempfile.mkdtemp(prefix="watermark_embed_"))
+    input_path = temp_dir / "upscaled_input.png"
+    output_path = temp_dir / "upscaled_watermarked.png"
+    upscaled.convert("RGB").save(input_path, format="PNG")
+    embed_metrics = watermark.embed(
+        str(input_path),
+        watermark.FIXED_KEY,
+        watermark.FIXED_MESSAGE,
+        str(output_path),
+    )
+    watermarked = Image.open(output_path).convert("RGB")
     elapsed = time.perf_counter() - start
     device = get_last_upscale_device()
     status_text = (
@@ -47,7 +59,10 @@ def verify_handler(source_image):
     if source_image is None:
         raise gr.Error("Please upload an image first.")
 
-    result = detect_watermark_on_image(source_image)
+    temp_dir = Path(tempfile.mkdtemp(prefix="watermark_detect_"))
+    input_path = temp_dir / "detect_input.png"
+    source_image.convert("RGB").save(input_path, format="PNG")
+    result = watermark.detect(str(input_path), watermark.FIXED_KEY)
     return {
         "detected": bool(result.get("detected")),
         "message": result.get("message"),

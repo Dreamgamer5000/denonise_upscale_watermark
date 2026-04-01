@@ -360,7 +360,7 @@ def embed(image_path: str, key: str, message: str, output_path: str) -> dict:
     y, cb, cr = _load_image_ycbcr(image_path)
     y_crop = _crop_to_block_multiple(y)
 
-    payload_bits, data_bytes = prepare_payload_bits(message)
+    payload_bits, _ = prepare_payload_bits(message)
     pn_matrix = generate_pn_matrix(key, PAYLOAD_BITS)
 
     y_wm = embed_in_y_channel(y_crop, payload_bits, pn_matrix)

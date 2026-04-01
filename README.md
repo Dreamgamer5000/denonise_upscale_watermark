@@ -1,17 +1,15 @@
 # denonise_upscale_watermark
 
-Simple web GUI with two phases:
-1. Generate degraded image variants and choose one as pipeline input
-2. Upscale with `RealESRGAN_x4plus` and then embed Invisimark watermark
+Simple web GUI that:
+1. Upscales with `RealESRGAN_x4plus`
+2. Embeds and verifies Invisimark watermark
 
 ## Files
 
 - `app.py`: Gradio web UI
-- `pipeline.py`: RealESRGAN upscaling pipeline
 - `realesrgan_utils.py`: RealESRGAN weight download/init + upscale
 - `invisimark/degraded.py`: Degraded-variant generators
 - `invisimark/watermark.py`: Watermark embed/detect implementation
-- `invisimark/pipeline_bridge.py`: Bridge helpers for degraded variants + zip + embed/detect I/O
 
 ## Setup
 
@@ -30,18 +28,14 @@ python app.py
 ## UI Flow
 
 1. Upload `Source Image`.
-2. Click `Generate Degraded Variants`.
-3. Pick a variant in `Degraded Variant Selection`.
-4. Click `Preview Selected Variant` and then `Use Selected as Pipeline Input`.
-5. (Optional) Click `Generate ZIP (All Degraded)` to download all variants.
-6. Click `Run Upscale + Watermark` to upscale and embed watermark before output.
-7. In the `Watermark Detection` section, choose an image and click `Detect Watermark`.
+2. Click `Run Restore + Embed Watermark` to upscale and embed watermark before output.
+3. In the `Verify` tab, choose an image and click `Verify Watermark`.
 
 ## Outputs
 
-- `Watermarked Upscaled Output`: RealESRGAN result after invisimark embed step.
+- `Restored + Watermarked`: RealESRGAN result after invisimark embed step.
 - `Status`: runtime/device plus embed metrics (`PSNR`, `SSIM`).
-- `Detection Result`: `detected`, `message`, `bit_error_rate`, `confidence`.
+- `Watermark Result`: `detected`, `message`, `bit_error_rate`, `confidence`.
 
 ## Speed Tips
 
@@ -73,5 +67,6 @@ If missing, it is downloaded automatically from the official Real-ESRGAN release
 
 ## Notes
 
-- `invisimark/watermark.py` is used directly and not modified by UI logic.
+- `app.py` directly calls `realesrgan_utils.py` and `invisimark/watermark.py`.
+- `invisimark/degraded.py` remains available as a standalone CLI utility for degraded variant generation.
 - Embed uses fixed key/message internally as defined in `watermark.py`.
