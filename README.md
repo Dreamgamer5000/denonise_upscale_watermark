@@ -29,13 +29,15 @@ python app.py
 
 1. Upload `Source Image`.
 2. Click `Run Restore + Embed Watermark` to upscale and embed watermark before output.
-3. In the `Verify` tab, choose an image and click `Verify Watermark`.
+3. Review structured restore metrics (`Runtime`, `Device`, `PSNR`, `SSIM`) and summary feedback.
+4. In the `Verify` tab, choose an image and click `Verify Watermark`.
+5. Review visual verification feedback (`VERIFIED` / `NOT VERIFIED`) plus confidence and bit error rate.
 
 ## Outputs
 
 - `Restored + Watermarked`: RealESRGAN result after invisimark embed step.
-- `Status`: runtime/device plus embed metrics (`PSNR`, `SSIM`).
-- `Watermark Result`: `detected`, `message`, `bit_error_rate`, `confidence`.
+- `Restore Metrics`: dedicated fields for runtime/device/PSNR/SSIM plus a summary panel.
+- `Verification Metrics`: clear verdict, embedded message, confidence, and bit error rate.
 
 ## Speed Tips
 

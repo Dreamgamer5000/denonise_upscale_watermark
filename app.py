@@ -46,13 +46,10 @@ def restore_handler(source_image, upscale_factor, max_input_side):
     watermarked = Image.open(output_path).convert("RGB")
     elapsed = time.perf_counter() - start
     device = get_last_upscale_device()
-    status_text = (
-        f"Done in {elapsed:.2f}s | device={device} | "
-        f"PSNR={float(embed_metrics.get('psnr', 0.0)):.3f} | "
-        f"SSIM={float(embed_metrics.get('ssim', 0.0)):.5f}"
-    )
+    psnr = float(embed_metrics.get("psnr", 0.0))
+    ssim = float(embed_metrics.get("ssim", 0.0))
     download_path = _save_temp_png(watermarked)
-    return watermarked, download_path, status_text
+    return watermarked, download_path, elapsed, device, psnr, ssim
 
 
 def verify_handler(source_image):
@@ -63,12 +60,15 @@ def verify_handler(source_image):
     input_path = temp_dir / "detect_input.png"
     source_image.convert("RGB").save(input_path, format="PNG")
     result = watermark.detect(str(input_path), watermark.FIXED_KEY)
-    return {
-        "detected": bool(result.get("detected")),
-        "message": result.get("message"),
-        "bit_error_rate": float(result.get("bit_error_rate", 0.0)),
-        "confidence": float(result.get("confidence", 0.0)),
-    }
+    detected = bool(result.get("detected"))
+    message = result.get("message")
+    bit_error_rate = float(result.get("bit_error_rate", 0.0))
+    confidence = float(result.get("confidence", 0.0))
+
+    verdict = "VERIFIED" if detected else "NOT VERIFIED"
+    verdict_text = "Watermark detected successfully." if detected else "No valid watermark detected."
+    display_message = message if message else "N/A"
+    return verdict, display_message, confidence, bit_error_rate
 
 
 with gr.Blocks(title="Restore + Verify") as demo:
@@ -91,26 +91,52 @@ with gr.Blocks(title="Restore + Verify") as demo:
                 label="Max Input Side",
             )
 
-        run_restore_button = gr.Button("Run Restore + Embed Watermark")
+        run_restore_button = gr.Button("Restore Image")
         restore_output_image = gr.Image(type="pil", label="Restored + Watermarked")
         restore_download_file = gr.File(label="Download Result")
-        restore_status_text = gr.Textbox(label="Status", interactive=False)
+        restore_summary = gr.Markdown("### Waiting for restore run")
+
+        with gr.Row():
+            restore_runtime = gr.Number(label="Runtime (s)", precision=2, interactive=False)
+            restore_device = gr.Textbox(label="Device", interactive=False)
+            restore_psnr = gr.Number(label="PSNR", precision=3, interactive=False)
+            restore_ssim = gr.Number(label="SSIM", precision=5, interactive=False)
 
         run_restore_button.click(
             fn=restore_handler,
             inputs=[restore_input, upscale_factor, max_input_side],
-            outputs=[restore_output_image, restore_download_file, restore_status_text],
+            outputs=[
+                restore_output_image,
+                restore_download_file,
+                restore_runtime,
+                restore_device,
+                restore_psnr,
+                restore_ssim,
+            ],
         )
 
     with gr.Tab("Verify"):
         verify_input = gr.Image(type="pil", label="Image To Verify")
         run_verify_button = gr.Button("Verify Watermark")
-        verify_result = gr.JSON(label="Watermark Result")
+        verify_summary = gr.Markdown("### Waiting for verification")
+
+        with gr.Row():
+            verify_verdict = gr.Textbox(label="Verification", interactive=False)
+            verify_message = gr.Textbox(label="Embedded Message", interactive=False)
+
+        with gr.Row():
+            verify_confidence = gr.Number(label="Confidence", precision=4, interactive=False)
+            verify_ber = gr.Number(label="Bit Error Rate", precision=4, interactive=False)
 
         run_verify_button.click(
             fn=verify_handler,
             inputs=[verify_input],
-            outputs=[verify_result],
+            outputs=[
+                verify_verdict,
+                verify_message,
+                verify_confidence,
+                verify_ber,
+            ],
         )
 
 if __name__ == "__main__":
