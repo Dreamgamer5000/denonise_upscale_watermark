@@ -1,148 +1,102 @@
 from __future__ import annotations
 
+import tempfile
 import time
+from pathlib import Path
 
 import gradio as gr
 
-from pipeline import apply_noise_combo, run_denoise, run_pipeline, run_upscale
+from invisimark.pipeline_bridge import (
+    detect_watermark_on_image,
+    embed_watermark_on_image,
+)
+from pipeline import run_pipeline
 from realesrgan_utils import get_last_upscale_device
 
 
-def generate_noisy_image(source_image, selected_noises):
+def _save_temp_png(image) -> str:
+    output_dir = Path(tempfile.mkdtemp(prefix="restore_result_"))
+    output_path = output_dir / "restored_watermarked.png"
+    image.convert("RGB").save(output_path, format="PNG")
+    return str(output_path)
+
+
+def restore_handler(source_image, upscale_factor, max_input_side):
     if source_image is None:
-        raise gr.Error("Please upload an input image first.")
-    noisy = apply_noise_combo(source_image, selected_noises)
-    return noisy, noisy, "Noise generated. Pipeline input updated."
-
-
-def process_pipeline(source_image, pipeline_input_image, upscale_factor, max_input_side):
-    image_for_pipeline = pipeline_input_image or source_image
-    if image_for_pipeline is None:
-        raise gr.Error("Please upload an input image first.")
+        raise gr.Error("Please upload an image first.")
 
     start = time.perf_counter()
-    denoised, upscaled = run_pipeline(
-        image_for_pipeline,
+    upscaled = run_pipeline(
+        source_image,
         outscale=float(upscale_factor),
         max_input_side=int(max_input_side),
     )
+    watermarked, embed_metrics = embed_watermark_on_image(upscaled)
     elapsed = time.perf_counter() - start
     device = get_last_upscale_device()
-    return denoised, upscaled, (
-        f"Done in {elapsed:.1f}s (ESRGAN device: {device}, x{upscale_factor}, max-side {int(max_input_side)}px)"
+    status_text = (
+        f"Done in {elapsed:.2f}s | device={device} | "
+        f"PSNR={float(embed_metrics.get('psnr', 0.0)):.3f} | "
+        f"SSIM={float(embed_metrics.get('ssim', 0.0)):.5f}"
     )
+    download_path = _save_temp_png(watermarked)
+    return watermarked, download_path, status_text
 
 
-def process_denoise(source_image, pipeline_input_image):
-    image_for_pipeline = pipeline_input_image or source_image
-    if image_for_pipeline is None:
-        raise gr.Error("Please upload an input image first.")
+def verify_handler(source_image):
+    if source_image is None:
+        raise gr.Error("Please upload an image first.")
 
-    start = time.perf_counter()
-    denoised = run_denoise(image_for_pipeline)
-    elapsed = time.perf_counter() - start
-    return denoised, denoised, f"Denoise done in {elapsed:.1f}s"
-
-
-def process_upscale(source_image, pipeline_input_image, denoised_output, upscale_factor, max_input_side):
-    image_for_upscale = denoised_output or pipeline_input_image or source_image
-    if image_for_upscale is None:
-        raise gr.Error("Please provide an image to upscale.")
-
-    start = time.perf_counter()
-    try:
-        upscaled = run_upscale(
-            image_for_upscale,
-            outscale=float(upscale_factor),
-            max_input_side=int(max_input_side),
-        )
-    except Exception as exc:
-        raise gr.Error(
-            "Upscale failed. If your driver is unstable, run default CPU mode. "
-            "Only enable GPU explicitly with REALESRGAN_USE_GPU=1. "
-            f"Details: {exc}"
-        ) from exc
-    elapsed = time.perf_counter() - start
-    device = get_last_upscale_device()
-    return upscaled, (
-        f"Upscale done in {elapsed:.1f}s (ESRGAN device: {device}, x{upscale_factor}, max-side {int(max_input_side)}px)"
-    )
+    result = detect_watermark_on_image(source_image)
+    return {
+        "detected": bool(result.get("detected")),
+        "message": result.get("message"),
+        "bit_error_rate": float(result.get("bit_error_rate", 0.0)),
+        "confidence": float(result.get("confidence", 0.0)),
+    }
 
 
-with gr.Blocks(title="Denoise + RealESRGAN x4") as demo:
-    gr.Markdown("# Denoise + Upscale WebGUI")
-    gr.Markdown(
-        "Step 1: Upload and optionally generate combined noise. Step 2: run denoise, upscale, or both."
-    )
+with gr.Blocks(title="Restore + Verify") as demo:
+    gr.Markdown("# Restore and Verify")
 
-    with gr.Row():
-        source_image = gr.Image(type="pil", label="Source Image")
-        noisy_preview = gr.Image(type="pil", label="Noise Output")
-        pipeline_input_image = gr.Image(type="pil", label="Pipeline Input Image")
+    with gr.Tab("Restore"):
+        restore_input = gr.Image(type="pil", label="Input Image")
 
-    with gr.Row():
-        denoised_output = gr.Image(type="pil", label="Denoised Output")
-        final_output = gr.Image(type="pil", label="Denoised + x4 Upscaled Output")
+        with gr.Row():
+            upscale_factor = gr.Dropdown(
+                choices=[2, 3, 4],
+                value=2,
+                label="Upscale Factor",
+            )
+            max_input_side = gr.Slider(
+                minimum=256,
+                maximum=2048,
+                step=64,
+                value=640,
+                label="Max Input Side",
+            )
 
-    with gr.Row():
-        noise_types = gr.CheckboxGroup(
-            choices=["gaussian", "blur", "salt_pepper"],
-            value=["gaussian"],
-            label="Noise Combination (applied in selected order)",
-        )
-        generate_noise_button = gr.Button("Generate Noise")
+        run_restore_button = gr.Button("Run Restore + Embed Watermark")
+        restore_output_image = gr.Image(type="pil", label="Restored + Watermarked")
+        restore_download_file = gr.File(label="Download Result")
+        restore_status_text = gr.Textbox(label="Status", interactive=False)
 
-    with gr.Row():
-        copy_original_button = gr.Button("Use Original as Pipeline Input")
-        denoise_button = gr.Button("Run Denoise")
-        upscale_button = gr.Button("Run Upscale")
-        run_button = gr.Button("Run Denoise + Upscale")
-
-    with gr.Row():
-        upscale_factor = gr.Dropdown(
-            choices=[2, 3, 4],
-            value=2,
-            label="Upscale Factor (lower = faster)",
-        )
-        max_input_side = gr.Slider(
-            minimum=256,
-            maximum=2048,
-            step=64,
-            value=640,
-            label="Max Input Side Before ESRGAN (lower = faster)",
+        run_restore_button.click(
+            fn=restore_handler,
+            inputs=[restore_input, upscale_factor, max_input_side],
+            outputs=[restore_output_image, restore_download_file, restore_status_text],
         )
 
-    status_text = gr.Textbox(label="Status", interactive=False)
+    with gr.Tab("Verify"):
+        verify_input = gr.Image(type="pil", label="Image To Verify")
+        run_verify_button = gr.Button("Verify Watermark")
+        verify_result = gr.JSON(label="Watermark Result")
 
-    generate_noise_button.click(
-        fn=generate_noisy_image,
-        inputs=[source_image, noise_types],
-        outputs=[noisy_preview, pipeline_input_image, status_text],
-    )
-
-    copy_original_button.click(
-        fn=lambda image: (image, "Original image copied to pipeline input."),
-        inputs=[source_image],
-        outputs=[pipeline_input_image, status_text],
-    )
-
-    denoise_button.click(
-        fn=process_denoise,
-        inputs=[source_image, pipeline_input_image],
-        outputs=[denoised_output, pipeline_input_image, status_text],
-    )
-
-    upscale_button.click(
-        fn=process_upscale,
-        inputs=[source_image, pipeline_input_image, denoised_output, upscale_factor, max_input_side],
-        outputs=[final_output, status_text],
-    )
-
-    run_button.click(
-        fn=process_pipeline,
-        inputs=[source_image, pipeline_input_image, upscale_factor, max_input_side],
-        outputs=[denoised_output, final_output, status_text],
-    )
+        run_verify_button.click(
+            fn=verify_handler,
+            inputs=[verify_input],
+            outputs=[verify_result],
+        )
 
 if __name__ == "__main__":
     demo.launch()

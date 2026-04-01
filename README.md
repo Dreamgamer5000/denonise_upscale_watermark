@@ -1,17 +1,17 @@
 # denonise_upscale_watermark
 
-Simple web GUI for:
-1. Separate noise generation step (can combine multiple noise types)
-2. Denoising with `models/inception_resnet.keras`
-3. Upscaling with `RealESRGAN_x4plus` (x4)
+Simple web GUI with two phases:
+1. Generate degraded image variants and choose one as pipeline input
+2. Upscale with `RealESRGAN_x4plus` and then embed Invisimark watermark
 
 ## Files
 
 - `app.py`: Gradio web UI
-- `pipeline.py`: End-to-end inference pipeline
-- `model_utils.py`: Denoiser loading + trial-image inference strategy
+- `pipeline.py`: RealESRGAN upscaling pipeline
 - `realesrgan_utils.py`: RealESRGAN weight download/init + upscale
-- `noise.py`: Existing noise functions
+- `invisimark/degraded.py`: Degraded-variant generators
+- `invisimark/watermark.py`: Watermark embed/detect implementation
+- `invisimark/pipeline_bridge.py`: Bridge helpers for degraded variants + zip + embed/detect I/O
 
 ## Setup
 
@@ -30,18 +30,18 @@ python app.py
 ## UI Flow
 
 1. Upload `Source Image`.
-2. (Optional) Select one or more noise types and click `Generate Noise`.
-	- This updates `Noise Output` and sets `Pipeline Input Image`.
-3. You can also click `Use Original as Pipeline Input`.
-4. Click `Run Denoise` to verify denoiser output first.
-5. Click `Run Upscale` to upscale the denoised image.
-6. Or click `Run Denoise + Upscale` to run both stages together.
+2. Click `Generate Degraded Variants`.
+3. Pick a variant in `Degraded Variant Selection`.
+4. Click `Preview Selected Variant` and then `Use Selected as Pipeline Input`.
+5. (Optional) Click `Generate ZIP (All Degraded)` to download all variants.
+6. Click `Run Upscale + Watermark` to upscale and embed watermark before output.
+7. In the `Watermark Detection` section, choose an image and click `Detect Watermark`.
 
 ## Outputs
 
-- `Denoised Output`: result of only the Keras denoiser.
-- `Denoised + x4 Upscaled Output`: denoised result passed through RealESRGAN_x4plus.
-- `Status`: shows per-stage runtime in seconds.
+- `Watermarked Upscaled Output`: RealESRGAN result after invisimark embed step.
+- `Status`: runtime/device plus embed metrics (`PSNR`, `SSIM`).
+- `Detection Result`: `detected`, `message`, `bit_error_rate`, `confidence`.
 
 ## Speed Tips
 
@@ -73,9 +73,5 @@ If missing, it is downloaded automatically from the official Real-ESRGAN release
 
 ## Notes
 
-- `noise.py` is used as-is.
-- Denoiser input compatibility is handled by trial inference:
-	- tries original input size first,
-	- then tries model-fixed size (if any),
-	- then falls back to common square sizes.
-- Output shown in the GUI is the final denoised + x4 upscaled image.
+- `invisimark/watermark.py` is used directly and not modified by UI logic.
+- Embed uses fixed key/message internally as defined in `watermark.py`.

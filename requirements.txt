@@ -1,6 +1,4 @@
 gradio
-keras
-tensorflow
 torch
 torchvision
 Pillow
@@ -9,3 +7,6 @@ opencv-python
 tqdm
 realesrgan
 basicsr
+bchlib
+scipy
+scikit-image
