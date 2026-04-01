@@ -13,6 +13,8 @@ from realesrgan_utils import get_last_upscale_device
 from realesrgan_utils import upscale_realesrgan
 
 
+CSS = Path(__file__).with_name("styles.css").read_text(encoding="utf-8")
+
 def _save_temp_png(image) -> str:
     output_dir = Path(tempfile.mkdtemp(prefix="restore_result_"))
     output_path = output_dir / "restored_watermarked.png"
@@ -65,79 +67,214 @@ def verify_handler(source_image):
     bit_error_rate = float(result.get("bit_error_rate", 0.0))
     confidence = float(result.get("confidence", 0.0))
 
-    verdict = "VERIFIED" if detected else "NOT VERIFIED"
-    verdict_text = "Watermark detected successfully." if detected else "No valid watermark detected."
+    verdict = "✦ VERIFIED" if detected else "✕ NOT VERIFIED"
     display_message = message if message else "N/A"
     return verdict, display_message, confidence, bit_error_rate
 
+with gr.Blocks(title="InvisiMark — Restore & Verify") as demo:
 
-with gr.Blocks(title="Restore + Verify") as demo:
-    gr.Markdown("# Restore and Verify")
+    # ── Wordmark ──────────────────────────────────────────────────────────────
+    gr.HTML("""
+    <div id="app-header">
+      <div class="title">INVISI<span>MARK</span></div>
+      <div class="subtitle">Image Restoration &amp; Watermark Verification</div>
+      <div class="rule"></div>
+    </div>
+    """, elem_id="header-shell")
 
-    with gr.Tab("Restore"):
-        restore_input = gr.Image(type="pil", label="Input Image")
+    with gr.Tabs():
 
-        with gr.Row():
-            upscale_factor = gr.Dropdown(
-                choices=[2, 3, 4],
-                value=2,
-                label="Upscale Factor",
+        # ── Restore tab ───────────────────────────────────────────────────────
+        with gr.Tab("Restore"):
+            with gr.Row(equal_height=False):
+
+                # Left: inputs
+                with gr.Column(scale=1):
+                    with gr.Group():
+                        gr.HTML('<div class="section-label">Source</div>')
+                        restore_input = gr.Image(
+                            type="pil",
+                            label="Input Image",
+                            elem_classes=["image-upload"],
+                        )
+
+                    with gr.Group():
+                        gr.HTML('<div class="section-label">Parameters</div>')
+                        with gr.Row():
+                            upscale_factor = gr.Dropdown(
+                                choices=[2, 3, 4],
+                                value=2,
+                                label="Upscale Factor",
+                            )
+                            max_input_side = gr.Slider(
+                                minimum=256,
+                                maximum=2048,
+                                step=64,
+                                value=640,
+                                label="Max Input Side (px)",
+                            )
+
+                    run_restore_button = gr.Button(
+                        "Run Restoration",
+                        variant="primary",
+                        elem_id="restore-btn",
+                    )
+
+                # Right: outputs
+                with gr.Column(scale=1, elem_classes=["output-col"]):
+                    with gr.Group():
+                        gr.HTML('<div class="section-label">Output</div>')
+                        restore_output_image = gr.Image(
+                            type="pil",
+                            label="Restored + Watermarked",
+                            elem_classes=["image-upload"],
+                        )
+                        restore_download_file = gr.File(label="Download Result (.png)")
+
+            # Stats row
+            with gr.Group():
+                gr.HTML('<div class="section-label">Embed Statistics</div>')
+                with gr.Row():
+                    restore_runtime = gr.Number(
+                        label="Runtime (s)",
+                        precision=2,
+                        interactive=False,
+                        elem_id="stat-runtime",
+                    )
+                    restore_psnr = gr.Number(
+                        label="PSNR (dB)",
+                        precision=3,
+                        interactive=False,
+                        elem_id="stat-psnr",
+                    )
+                    restore_ssim = gr.Number(
+                        label="SSIM",
+                        precision=5,
+                        interactive=False,
+                        elem_id="stat-ssim",
+                    )
+                    restore_device = gr.Textbox(
+                        label="Device",
+                        interactive=False,
+                        elem_id="stat-device",
+                    )
+
+            run_restore_button.click(
+                fn=restore_handler,
+                inputs=[restore_input, upscale_factor, max_input_side],
+                outputs=[
+                    restore_output_image,
+                    restore_download_file,
+                    restore_runtime,
+                    restore_device,
+                    restore_psnr,
+                    restore_ssim,
+                ],
             )
-            max_input_side = gr.Slider(
-                minimum=256,
-                maximum=2048,
-                step=64,
-                value=640,
-                label="Max Input Side",
+
+        # ── Verify tab ────────────────────────────────────────────────────────
+        with gr.Tab("Verify"):
+            with gr.Row(equal_height=False):
+
+                # Left: input
+                with gr.Column(scale=1):
+                    with gr.Group():
+                        gr.HTML('<div class="section-label">Source</div>')
+                        verify_input = gr.Image(
+                            type="pil",
+                            label="Image To Verify",
+                            elem_classes=["image-upload"],
+                        )
+                    run_verify_button = gr.Button(
+                        "Verify Watermark",
+                        variant="primary",
+                        elem_id="verify-btn",
+                    )
+
+                # Right: results
+                with gr.Column(scale=1, elem_classes=["output-col"]):
+                    with gr.Group():
+                        gr.HTML('<div class="section-label">Verdict</div>')
+                        with gr.Row():
+                            verify_verdict = gr.Textbox(
+                                label="Status",
+                                interactive=False,
+                                elem_id="verify-verdict",
+                            )
+                            verify_message = gr.Textbox(
+                                label="Message",
+                                interactive=False,
+                                elem_id="verify-message",
+                            )
+
+                    with gr.Group():
+                        gr.HTML('<div class="section-label">Signal Metrics</div>')
+                        with gr.Row():
+                            verify_confidence = gr.Number(
+                                label="Confidence",
+                                precision=4,
+                                interactive=False,
+                                elem_id="stat-confidence",
+                            )
+                            verify_ber = gr.Number(
+                                label="Bit Error Rate",
+                                precision=4,
+                                interactive=False,
+                                elem_id="stat-ber",
+                            )
+
+                    # Dynamic verdict banner injected by JS after result
+                    gr.HTML("""
+                    <div id="verdict-banner" style="display:none; margin-top:12px;"
+                         class="verdict-panel">
+                      <span class="verdict-icon" id="verdict-icon"></span>
+                      <span class="verdict-text" id="verdict-text"></span>
+                    </div>
+                    <script>
+                    (function() {
+                      function updateBanner() {
+                        const verdictEl = document.querySelector('#verify-verdict input, #verify-verdict textarea');
+                        if (!verdictEl) return;
+                        const val = (verdictEl.value || '').trim();
+                        if (!val) return;
+                        const banner = document.getElementById('verdict-banner');
+                        const icon   = document.getElementById('verdict-icon');
+                        const text   = document.getElementById('verdict-text');
+                        if (!banner) return;
+                        if (val.includes('VERIFIED') && !val.includes('NOT')) {
+                          banner.className = 'verdict-panel verified';
+                          icon.textContent  = '✦';
+                          text.textContent  = val;
+                        } else if (val.includes('NOT')) {
+                          banner.className = 'verdict-panel unverified';
+                          icon.textContent  = '✕';
+                          text.textContent  = val;
+                        }
+                        banner.style.display = 'flex';
+                      }
+                      // Poll for changes (Gradio re-renders components dynamically)
+                      setInterval(updateBanner, 800);
+                    })();
+                    </script>
+                    """)
+
+            run_verify_button.click(
+                fn=verify_handler,
+                inputs=[verify_input],
+                outputs=[
+                    verify_verdict,
+                    verify_message,
+                    verify_confidence,
+                    verify_ber,
+                ],
             )
-
-        run_restore_button = gr.Button("Restore Image")
-        restore_output_image = gr.Image(type="pil", label="Restored + Watermarked")
-        restore_download_file = gr.File(label="Download Result")
-        restore_summary = gr.Markdown("### Waiting for restore run")
-
-        with gr.Row():
-            restore_runtime = gr.Number(label="Runtime (s)", precision=2, interactive=False)
-            restore_device = gr.Textbox(label="Device", interactive=False)
-            restore_psnr = gr.Number(label="PSNR", precision=3, interactive=False)
-            restore_ssim = gr.Number(label="SSIM", precision=5, interactive=False)
-
-        run_restore_button.click(
-            fn=restore_handler,
-            inputs=[restore_input, upscale_factor, max_input_side],
-            outputs=[
-                restore_output_image,
-                restore_download_file,
-                restore_runtime,
-                restore_device,
-                restore_psnr,
-                restore_ssim,
-            ],
-        )
-
-    with gr.Tab("Verify"):
-        verify_input = gr.Image(type="pil", label="Image To Verify")
-        run_verify_button = gr.Button("Verify Watermark")
-        verify_summary = gr.Markdown("### Waiting for verification")
-
-        with gr.Row():
-            verify_verdict = gr.Textbox(label="Verification", interactive=False)
-            verify_message = gr.Textbox(label="Embedded Message", interactive=False)
-
-        with gr.Row():
-            verify_confidence = gr.Number(label="Confidence", precision=4, interactive=False)
-            verify_ber = gr.Number(label="Bit Error Rate", precision=4, interactive=False)
-
-        run_verify_button.click(
-            fn=verify_handler,
-            inputs=[verify_input],
-            outputs=[
-                verify_verdict,
-                verify_message,
-                verify_confidence,
-                verify_ber,
-            ],
-        )
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(
+        css=CSS,
+        theme=gr.themes.Base(
+            primary_hue=gr.themes.colors.orange,
+            neutral_hue=gr.themes.colors.slate,
+            font=gr.themes.GoogleFont("DM Sans"),
+        ),
+    )
